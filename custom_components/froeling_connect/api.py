@@ -56,6 +56,9 @@ from .const import (
 LEGACY_COMPONENT_LIST_URL = (
     "https://connect-api.froeling.com/fcs/v1.0/resources/user/{user_id}/facility/{facility_id}/componentList"
 )
+LEGACY_PARAMETER_URL = (
+    "https://connect-api.froeling.com/fcs/v1.0/resources/user/{user_id}/facility/{facility_id}/parameter/{param_id}"
+)
 LEGACY_COMPONENT_URL = (
     "https://connect-api.froeling.com/fcs/v1.0/resources/user/{user_id}/facility/{facility_id}/component/{component_id}"
 )
@@ -109,6 +112,43 @@ class Param:
     # param_id for NXG; kept only to migrate entities created by older versions
     # of this integration, which keyed on it.
     source_id: str | None = None
+    # Writing (GEN_3200 only): whether the API marks the value as editable, and
+    # the limits it reports for it.
+    editable: bool = False
+    min_value: float | None = None
+    max_value: float | None = None
+
+
+def _to_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def is_writable_number(param: Param) -> bool:
+    """True for an editable numeric value with usable limits."""
+    return (
+        param.kind == "numeric"
+        and param.editable
+        and param.min_value is not None
+        and param.max_value is not None
+        and param.min_value < param.max_value
+    )
+
+
+# Numbers created enabled; every other writable value starts disabled so that
+# nothing can be changed by accident.
+_NUMBERS_ENABLED_BY_DEFAULT = frozenset({"flowTempAtMinus10", "flowTempAtPlus10"})
+
+
+def number_enabled_by_default(param: Param) -> bool:
+    return param.name in _NUMBERS_ENABLED_BY_DEFAULT
+
+
+def api_value(value: float) -> int | float:
+    """The API expects whole numbers as JSON integers ({"value": 42})."""
+    return int(value) if float(value).is_integer() else float(value)
 
 
 @dataclass(frozen=True)
@@ -228,7 +268,14 @@ def _normalize_legacy_leaf(raw: dict, base: dict) -> dict:
     if param_type == "NumValueObject":
         if raw.get("minVal") == "0" and raw.get("maxVal") == "1" and not unit:
             return base | {"kind": "boolean", "unit": None, "value": value in ("1", 1, True)}
-        return base | {"kind": "numeric", "unit": unit, "value": value}
+        return base | {
+            "kind": "numeric",
+            "unit": unit,
+            "value": value,
+            "editable": raw.get("editable") is True,
+            "min_value": _to_float(raw.get("minVal")),
+            "max_value": _to_float(raw.get("maxVal")),
+        }
     if string_list:
         return base | {"kind": "enum", "unit": unit, "value": str(value), "options": dict(string_list)}
     return base | {"kind": "text", "unit": unit, "value": value}
@@ -413,6 +460,25 @@ class FroelingConnectClient:
                 body = await res.text()
                 raise FroelingApiError(f"GET {url} failed ({res.status}): {body}")
             return await res.json()
+
+    async def set_parameter(self, facility_id: int, param_id: str, value: float, *, retry: bool = True) -> None:
+        """Change a GEN_3200 parameter. The API only confirms that the change was sent to the controller."""
+        if not self._token:
+            await self.login()
+        url = LEGACY_PARAMETER_URL.format(user_id=self.user_id, facility_id=facility_id, param_id=param_id)
+        async with self._session.put(
+            url,
+            json={"value": api_value(value)},
+            headers={"Authorization": self._token, "Accept": "application/json", "Accept-Language": "de"},
+        ) as res:
+            if res.status == HTTPStatus.UNAUTHORIZED and retry:
+                LOGGER.debug("Token expired, re-authenticating")
+                await self.login()
+                return await self.set_parameter(facility_id, param_id, value, retry=False)
+            if res.status != HTTPStatus.OK:
+                body = await res.text()
+                raise FroelingApiError(f"PUT {url} failed ({res.status}): {body}")
+        return None
 
     async def get_facilities(self) -> list[FacilityInfo]:
         if not self._token:

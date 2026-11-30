@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
@@ -15,6 +15,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
+    api_value,
     ComponentInfo,
     FacilityInfo,
     FroelingApiError,
@@ -124,6 +125,14 @@ class FroelingConnectDataUpdateCoordinator(DataUpdateCoordinator[FroelingConnect
                     params[(facility.facility_id, param.component_id, param.param_id)] = param
 
         return FroelingConnectData(params=params)
+
+    async def async_set_param(self, key: tuple[int, str, str], value: float) -> None:
+        """Write a value and show it right away; the next poll confirms what the controller took over."""
+        facility_id, _component_id, param_id = key
+        await self.client.set_parameter(facility_id, param_id, value)
+        params = dict(self.data.params)
+        params[key] = replace(params[key], value=str(api_value(value)))
+        self.async_set_updated_data(FroelingConnectData(params=params))
 
     def _register_facility_device(self, device_registry: dr.DeviceRegistry, facility: FacilityInfo) -> None:
         device_registry.async_get_or_create(

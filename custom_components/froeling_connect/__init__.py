@@ -9,7 +9,7 @@ from .const import LOGGER
 from .coordinator import FroelingConnectConfigEntry, FroelingConnectDataUpdateCoordinator
 from .migration import RegistryItem, plan_unique_id_migration
 
-PLATFORMS = ["sensor", "binary_sensor"]
+PLATFORMS = ["sensor", "binary_sensor", "number"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: FroelingConnectConfigEntry) -> bool:

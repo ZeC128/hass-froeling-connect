@@ -36,10 +36,18 @@ hinzufügt.
   (°C, %, h, t, kg)
 - Re-Login bei abgelaufenem Token, HA-Reauth-Flow bei Passwortänderung
 
-**Nur lesend.** Es werden aktuell keine Einstellungen verändert (kein
-`number`/`select` zum Schreiben) – für `GEN_3200` wäre das technisch möglich,
-für `GEN_NXG` ist der Schreib-Endpoint (noch) nicht verifiziert. Das kann bei
-Bedarf ergänzt werden.
+**Schreiben (nur `GEN_3200`).** Numerische Werte, die die API als editierbar
+markiert (z. B. die Heizkurve eines Heizkreises), gibt es zusätzlich als
+`number`-Entity; der Sensor bleibt bestehen. Grenzen kommen aus `minVal`/`maxVal`
+der API. Aktiv sind anfangs nur die beiden Heizkurven-Punkte (Vorlauf bei
+-10 °C / +10 °C Außentemperatur), alle anderen Regler sind deaktiviert und
+können in HA einzeln aktiviert werden. Die API bestätigt nur, dass die Änderung
+gesendet wurde; der nächste Abruf zeigt, was die Steuerung übernommen hat.
+Achtung: Die API-Grenzen sind weit (Heizkurve bis 110 °C) – für eine
+Fußbodenheizung selbst engere Grenzen einhalten.
+
+Für `GEN_NXG` ist der Schreib-Endpoint (noch) nicht verifiziert; dort bleibt
+alles nur lesend. Betriebsart (`select`) wird noch nicht geschrieben.
 
 ## Installation
 
@@ -68,6 +76,7 @@ per Netzwerk-Mitschnitt aus `connect-web.froeling.com` ermittelt:
 | Login | `POST /connect/v1.0/resources/login` |
 | Anlagenliste (beide Generationen) | `GET /connect/v1.0/resources/service/user/{userId}/facility` |
 | Komponentenliste (GEN_3200) | `GET /fcs/v1.0/resources/user/{userId}/facility/{facilityId}/componentList` |
+| Parameter setzen (GEN_3200) | `PUT /fcs/v1.0/resources/user/{userId}/facility/{facilityId}/parameter/{parameterId}` mit `{"value": 42}` |
 | Komponente (GEN_3200) | `GET /fcs/v1.0/resources/user/{userId}/facility/{facilityId}/component/{componentId}` |
 | Komponentenliste (GEN_NXG) | `GET /fcs/v1.0/resources/user/{userId}/nxg/facility/{facilityId}/web/overview` |
 | Komponente (GEN_NXG) | `GET /fcs/v1.0/resources/user/{userId}/nxg/facility/{facilityId}/web/component/{componentId}` |
